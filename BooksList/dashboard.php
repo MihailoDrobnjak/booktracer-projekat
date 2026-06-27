@@ -14,9 +14,9 @@ $uloga = $_SESSION['uloga'];
 if ($uloga === 'admin') {
     $ukupno_korisnika = $conn->query("SELECT COUNT(id) AS c FROM korisnici")->fetch_assoc()['c'];
     $ukupno_knjiga = $conn->query("SELECT COUNT(id) AS c FROM knjige")->fetch_assoc()['c'];
-    $ukupno_recenzija = $conn->query("SELECT COUNT(id) AS c FROM evidencija_citanja WHERE komentar IS NOT NULL")->fetch_assoc()['c'];
+    $ukupno_recenzija = $conn->query("SELECT COUNT(id) AS c FROM evidencija_citanja WHERE komentar != ''")->fetch_assoc()['c'];
 
-    $svi_korisnici = $conn->query("SELECT ime, email, uloga FROM korisnici ORDER BY id DESC");
+    $svi_korisnici = $conn->query("SELECT id, ime, email, uloga FROM korisnici ORDER BY id DESC");
 } else {
     $stmt_status = $conn->prepare("SELECT COUNT(id) AS c FROM evidencija_citanja WHERE korisnik_id = ? AND status = ?");
 
@@ -37,7 +37,7 @@ if ($uloga === 'admin') {
     $stmt_status->close();
 
     $upit_dnevnik = $conn->prepare("
-        SELECT e.id AS evidencija_id, k.naslov, k.autor, e.status 
+        SELECT e.id AS evidencija_id, k.naslov, k.autor, e.status, e.ocjena, e.komentar 
         FROM evidencija_citanja e
         JOIN knjige k ON e.knjiga_id = k.id
         WHERE e.korisnik_id = ?
@@ -55,7 +55,6 @@ if ($uloga === 'admin') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Radna ploča - BookTracker</title>
     <link rel="stylesheet" href="css/style.css">
-    <link href="https://fonts.googleapis.com/css2?family=Lora:wght@400;600&family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
 
@@ -108,20 +107,49 @@ if ($uloga === 'admin') {
                             <th>Ime</th>
                             <th>Email</th>
                             <th>Uloga</th>
+                            <th>Akcije</th>
                         </tr>
                         </thead>
                         <tbody>
                         <?php while ($korisnik = $svi_korisnici->fetch_assoc()): ?>
-                            <tr>
+                            <tr id="user-<?php echo $korisnik['id']; ?>">
                                 <td><strong><?php echo htmlspecialchars($korisnik['ime']); ?></strong></td>
                                 <td><?php echo htmlspecialchars($korisnik['email']); ?></td>
                                 <td><?php echo htmlspecialchars($korisnik['uloga']); ?></td>
+                                <td>
+                                    <?php if($korisnik['uloga'] !== 'admin'): ?>
+                                        <button class="btn-delete-user btn-delete" data-id="<?php echo $korisnik['id']; ?>">Izbriši nalog</button>
+                                    <?php endif; ?>
+                                </td>
                             </tr>
                         <?php endwhile; ?>
                         </tbody>
                     </table>
                 </div>
             </section>
+
+            <script>
+                document.querySelectorAll('.btn-delete-user').forEach(btn => {
+                    btn.addEventListener('click', function() {
+                        if (confirm('Da li ste sigurni da želite trajno obrisati ovog korisnika?')) {
+                            const userId = this.getAttribute('data-id');
+                            const formData = new FormData();
+                            formData.append('akcija', 'admin_delete_user');
+                            formData.append('id', userId);
+
+                            fetch('ajax_update_dnevnik.php', { method: 'POST', body: formData })
+                                .then(res => res.text())
+                                .then(data => {
+                                    if(data.trim() === 'uspjesno') {
+                                        document.getElementById('user-' + userId).remove();
+                                    } else {
+                                        alert("Greška pri brisanju korisnika.");
+                                    }
+                                });
+                        }
+                    });
+                });
+            </script>
 
         <?php else: ?>
             <section class="user-dashboard">
@@ -147,12 +175,14 @@ if ($uloga === 'admin') {
                     </div>
 
                     <?php if (isset($dnevnik_rezultati) && $dnevnik_rezultati->num_rows > 0): ?>
-                        <table class="dashboard-table">
+                        <table class="dashboard-table" style="font-size: 14px;">
                             <thead>
                             <tr>
-                                <th>Naslov knjige</th>
+                                <th>Naslov</th>
                                 <th>Autor</th>
                                 <th>Status</th>
+                                <th>Ocjena (1-5)</th>
+                                <th>Komentar</th>
                                 <th>Akcije</th>
                             </tr>
                             </thead>
@@ -162,14 +192,21 @@ if ($uloga === 'admin') {
                                     <td><strong><?php echo htmlspecialchars($red['naslov']); ?></strong></td>
                                     <td><?php echo htmlspecialchars($red['autor']); ?></td>
                                     <td>
-                                        <select class="status-select" data-id="<?php echo $red['evidencija_id']; ?>">
+                                        <select class="status-select" data-id="<?php echo $red['evidencija_id']; ?>" style="padding: 5px;">
                                             <option value="planiram" <?php echo ($red['status'] == 'planiram') ? 'selected' : ''; ?>>Planiram</option>
                                             <option value="citam" <?php echo ($red['status'] == 'citam') ? 'selected' : ''; ?>>Čitam</option>
                                             <option value="procitano" <?php echo ($red['status'] == 'procitano') ? 'selected' : ''; ?>>Pročitano</option>
                                         </select>
                                     </td>
                                     <td>
-                                        <button class="btn-delete" data-id="<?php echo $red['evidencija_id']; ?>">Ukloni</button>
+                                        <input type="number" class="ocjena-input" id="ocjena-<?php echo $red['evidencija_id']; ?>" value="<?php echo $red['ocjena']; ?>" min="1" max="5" style="width: 50px; padding: 5px;">
+                                    </td>
+                                    <td>
+                                        <input type="text" class="komentar-input" id="komentar-<?php echo $red['evidencija_id']; ?>" value="<?php echo htmlspecialchars((string)$red['komentar']); ?>" placeholder="Tvoj utisak..." style="width: 120px; padding: 5px;">
+                                    </td>
+                                    <td style="display: flex; gap: 5px; flex-direction: column;">
+                                        <button class="btn-save-review btn btn-primary btn-sm" data-id="<?php echo $red['evidencija_id']; ?>" style="font-size: 11px; padding: 5px;">Sačuvaj utisak</button>
+                                        <button class="btn-delete" data-id="<?php echo $red['evidencija_id']; ?>" style="font-size: 11px; padding: 5px;">Ukloni</button>
                                     </td>
                                 </tr>
                             <?php endwhile; ?>
@@ -204,7 +241,7 @@ if ($uloga === 'admin') {
                                 this.style.backgroundColor = '#e8f5e9';
                                 setTimeout(() => { this.style.backgroundColor = 'white'; }, 1000);
                             } else {
-                                alert("Greška pri čuvanju.");
+                                alert("Greška pri čuvanju statusa.");
                             }
                         });
                 });
@@ -212,7 +249,7 @@ if ($uloga === 'admin') {
 
             document.querySelectorAll('.btn-delete').forEach(btn => {
                 btn.addEventListener('click', function() {
-                    if (confirm('Ukloniti ovu knjigu?')) {
+                    if (confirm('Ukloniti ovu knjigu iz dnevnika?')) {
                         const evidencijaId = this.getAttribute('data-id');
                         const formData = new FormData();
                         formData.append('akcija', 'delete');
@@ -230,6 +267,30 @@ if ($uloga === 'admin') {
                                 }
                             });
                     }
+                });
+            });
+
+            document.querySelectorAll('.btn-save-review').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const id = this.getAttribute('data-id');
+                    const ocjena = document.getElementById('ocjena-' + id).value;
+                    const komentar = document.getElementById('komentar-' + id).value;
+
+                    const formData = new FormData();
+                    formData.append('akcija', 'update_review');
+                    formData.append('evidencija_id', id);
+                    formData.append('ocjena', ocjena);
+                    formData.append('komentar', komentar);
+
+                    fetch('ajax_update_dnevnik.php', { method: 'POST', body: formData })
+                        .then(res => res.text())
+                        .then(data => {
+                            if(data.trim() === 'uspjesno') {
+                                alert("Utisak je uspješno sačuvan!");
+                            } else {
+                                alert("Greška pri čuvanju utiska.");
+                            }
+                        });
                 });
             });
         });

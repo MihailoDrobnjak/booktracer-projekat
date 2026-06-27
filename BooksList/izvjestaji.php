@@ -2,25 +2,12 @@
 session_start();
 require_once 'connection.php';
 
-if (!isset($_SESSION['korisnik_id'])) {
-    header("Location: login.php");
-    exit();
-}
+if (!isset($_SESSION['korisnik_id'])) { header("Location: login.php"); exit(); }
 
 if (isset($_GET['akcija']) && $_GET['akcija'] === 'export') {
 
-    if (isset($_GET['format'])) {
-        $format = $_GET['format'];
-    } else {
-        $format = 'json';
-    }
-
-    if (isset($_GET['tip'])) {
-        $tip = $_GET['tip'];
-    } else {
-        $tip = 'katalog';
-    }
-
+    $format = isset($_GET['format']) ? $_GET['format'] : 'json';
+    $tip = isset($_GET['tip']) ? $_GET['tip'] : 'katalog';
     $data = [];
 
     if ($tip === 'katalog') {
@@ -44,25 +31,33 @@ if (isset($_GET['akcija']) && $_GET['akcija'] === 'export') {
     if ($format === 'json') {
         header('Content-Type: application/json; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '.json"');
-
         echo json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         exit();
     }
-
     elseif ($format === 'xml') {
         header('Content-Type: text/xml; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '.xml"');
-
         $xml = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><izvjestaj></izvjestaj>');
-
         foreach ($data as $item) {
             $stavka = $xml->addChild('knjiga');
             foreach ($item as $kljuc => $vrijednost) {
-                $stavka->addChild($kljuc, htmlspecialchars($vrijednost));
+                $stavka->addChild($kljuc, htmlspecialchars((string)$vrijednost));
             }
         }
-
         echo $xml->asXML();
+        exit();
+    }
+    elseif ($format === 'csv') {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '.csv"');
+        $output = fopen('php://output', 'w');
+        if (count($data) > 0) {
+            fputcsv($output, array_keys($data[0]));
+            foreach ($data as $row) {
+                fputcsv($output, $row);
+            }
+        }
+        fclose($output);
         exit();
     }
 }
@@ -97,7 +92,7 @@ if (isset($_GET['akcija']) && $_GET['akcija'] === 'export') {
 
     <div class="welcome-banner">
         <h2>Eksportovanje podataka (API)</h2>
-        <p>Ovdje možeš preuzeti svoje podatke iz baze u formatima pogodnim za programsku obradu (JSON i XML). Odlično za backup ili migraciju podataka.</p>
+        <p>Ovdje možeš preuzeti svoje podatke iz baze u formatima pogodnim za programsku obradu (JSON, XML i CSV). Odlično za backup ili migraciju podataka.</p>
     </div>
 
     <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));">
@@ -105,18 +100,20 @@ if (isset($_GET['akcija']) && $_GET['akcija'] === 'export') {
         <div class="glass-panel" style="text-align: center; padding: 40px;">
             <h3>Katalog svih knjiga</h3>
             <p style="margin-bottom: 25px;">Preuzmi kompletan globalni spisak knjiga sa detaljima (naslov, autor, godina).</p>
-            <div style="display: flex; gap: 10px; justify-content: center;">
-                <a href="izvjestaji.php?akcija=export&tip=katalog&format=json" class="btn btn-primary">.JSON Format</a>
-                <a href="izvjestaji.php?akcija=export&tip=katalog&format=xml" class="btn btn-outline">.XML Format</a>
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                <a href="izvjestaji.php?akcija=export&tip=katalog&format=json" class="btn btn-primary">.JSON</a>
+                <a href="izvjestaji.php?akcija=export&tip=katalog&format=xml" class="btn btn-outline">.XML</a>
+                <a href="izvjestaji.php?akcija=export&tip=katalog&format=csv" class="btn btn-primary" style="background-color: #2c3e2d; border: none;">.CSV</a>
             </div>
         </div>
 
         <div class="glass-panel" style="text-align: center; padding: 40px;">
             <h3>Moj Dnevnik Čitanja</h3>
             <p style="margin-bottom: 25px;">Preuzmi lični izvještaj samo o onim knjigama koje se nalaze na tvojoj listi čitanja.</p>
-            <div style="display: flex; gap: 10px; justify-content: center;">
-                <a href="izvjestaji.php?akcija=export&tip=dnevnik&format=json" class="btn btn-primary">.JSON Format</a>
-                <a href="izvjestaji.php?akcija=export&tip=dnevnik&format=xml" class="btn btn-outline">.XML Format</a>
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                <a href="izvjestaji.php?akcija=export&tip=dnevnik&format=json" class="btn btn-primary">.JSON</a>
+                <a href="izvjestaji.php?akcija=export&tip=dnevnik&format=xml" class="btn btn-outline">.XML</a>
+                <a href="izvjestaji.php?akcija=export&tip=dnevnik&format=csv" class="btn btn-primary" style="background-color: #2c3e2d; border: none;">.CSV</a>
             </div>
         </div>
 
